@@ -1,17 +1,12 @@
 package io.kestra.plugin.deel.documents;
 
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
-import io.kestra.core.models.executions.LogEntry;
 import io.kestra.core.models.property.Property;
-import io.kestra.core.queues.QueueFactoryInterface;
-import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
 import io.kestra.plugin.deel.MockDeelController;
-import jakarta.inject.Inject;
-import jakarta.inject.Named;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
@@ -33,10 +28,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class DocumentsDownloadStrictTest extends AbstractDeelTest {
 
     private static final String SIGNATURE = "X-Signature=secret-sig";
-
-    @Inject
-    @Named(QueueFactoryInterface.WORKERTASKLOG_NAMED)
-    private QueueInterface<LogEntry> logQueue;
 
     private final ProxySelector originalSelector = ProxySelector.getDefault();
 
@@ -86,7 +77,7 @@ class DocumentsDownloadStrictTest extends AbstractDeelTest {
         stubFileUrl("http://" + filePath());
         var task = task().build();
 
-        try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), logQueue, task)) {
+        try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), task)) {
             var e = assertThrows(IllegalStateException.class, () -> task.run(capture.runContext()));
 
             assertThat(e.getMessage(), containsString("not https"));

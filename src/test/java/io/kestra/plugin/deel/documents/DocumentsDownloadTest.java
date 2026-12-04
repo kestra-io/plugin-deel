@@ -1,16 +1,11 @@
 package io.kestra.plugin.deel.documents;
 
-import io.kestra.core.models.executions.LogEntry;
 import io.kestra.core.models.property.Property;
-import io.kestra.core.queues.QueueFactoryInterface;
-import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.MockDeelController;
-import jakarta.inject.Inject;
-import jakarta.inject.Named;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,10 +39,6 @@ class DocumentsDownloadTest extends AbstractDeelTest {
     void restoreFetchChecks() {
         Download.fetchChecksRelaxedForTests = false;
     }
-
-    @Inject
-    @Named(QueueFactoryInterface.WORKERTASKLOG_NAMED)
-    private QueueInterface<LogEntry> logQueue;
 
     private static final String CONTRACT_ID = "123E4567";
     private static final String DOCUMENT_ID = "123e4567-e89b-12d3-a456-426614174000";
@@ -112,7 +103,7 @@ class DocumentsDownloadTest extends AbstractDeelTest {
         MockDeelController.stubBinary(pdfContent);
 
         var task = buildTask();
-        try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), logQueue, task)) {
+        try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), task)) {
             var output = task.run(capture.runContext());
             capture.awaitMessage("/mock/");
             var logs = capture.messages();

@@ -1,19 +1,19 @@
 package io.kestra.plugin.deel.documents;
 
 import io.kestra.core.models.executions.Execution;
-import io.kestra.core.models.executions.LogEntry;
 import io.kestra.core.models.executions.TaskRun;
 import io.kestra.core.models.flows.Flow;
 import io.kestra.core.models.flows.State;
 import io.kestra.core.models.tasks.Task;
-import io.kestra.core.queues.QueueFactoryInterface;
-import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.tenant.TenantService;
 import io.kestra.core.utils.Await;
 import io.kestra.core.utils.IdUtils;
 
+import org.slf4j.Logger;
+
+import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -23,17 +23,11 @@ import java.util.concurrent.TimeoutException;
 final class CapturedTaskLogs implements AutoCloseable {
 
     private final List<String> messages = new CopyOnWriteArrayList<>();
-    private final Runnable stopReceiving;
+    private final Runnable detach;
     private final RunContext runContext;
 
-    CapturedTaskLogs(RunContextFactory factory, QueueInterface<LogEntry> logQueue, Task task) {
+    CapturedTaskLogs(RunContextFactory factory, Task task) {
         var executionId = IdUtils.create();
-        this.stopReceiving = logQueue.receive(either -> {
-            if (either.isLeft() && executionId.equals(either.getLeft().getExecutionId())) {
-                messages.add(either.getLeft().getMessage());
-            }
-        });
-
         var flow = Flow.builder()
             .id(IdUtils.create())
             .namespace("company.team")
@@ -59,6 +53,42 @@ final class CapturedTaskLogs implements AutoCloseable {
             .state(new State())
             .build();
         this.runContext = factory.of(flow, task, execution, taskRun);
+        this.detach = attachCapturingAppender(runContext.logger(), messages);
+    }
+
+    // Logback is not on the test compile classpath, and the log queue API differs between Kestra 1.3 and 2.0,
+    // so the appender is attached by reflection to this run's own logger: no other execution can reach it.
+    private static Runnable attachCapturingAppender(Logger logger, List<String> messages) {
+        try {
+            var appenderType = Class.forName("ch.qos.logback.core.Appender");
+            var eventType = Class.forName("ch.qos.logback.classic.spi.ILoggingEvent");
+            var formattedMessage = eventType.getMethod("getFormattedMessage");
+            var appender = Proxy.newProxyInstance(appenderType.getClassLoader(), new Class<?>[]{appenderType}, (proxy, method, args) -> {
+                return switch (method.getName()) {
+                    case "doAppend" -> {
+                        messages.add((String) formattedMessage.invoke(args[0]));
+                        yield null;
+                    }
+                    case "isStarted" -> true;
+                    case "getName" -> "captured-task-logs";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "toString" -> "captured-task-logs";
+                    default -> method.getReturnType() == boolean.class ? (Object) false : null;
+                };
+            });
+            logger.getClass().getMethod("addAppender", appenderType).invoke(logger, appender);
+            var detachAppender = logger.getClass().getMethod("detachAppender", appenderType);
+            return () -> {
+                try {
+                    detachAppender.invoke(logger, appender);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot capture task logs", e);
+        }
     }
 
     RunContext runContext() {
@@ -75,6 +105,6 @@ final class CapturedTaskLogs implements AutoCloseable {
 
     @Override
     public void close() {
-        stopReceiving.run();
+        detach.run();
     }
 }

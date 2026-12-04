@@ -1,15 +1,10 @@
 package io.kestra.plugin.deel.documents;
 
-import io.kestra.core.models.executions.LogEntry;
 import io.kestra.core.models.property.Property;
-import io.kestra.core.queues.QueueFactoryInterface;
-import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
-import jakarta.inject.Inject;
-import jakarta.inject.Named;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,10 +43,6 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
         Download.fetchChecksRelaxedForTests = false;
     }
 
-    @Inject
-    @Named(QueueFactoryInterface.WORKERTASKLOG_NAMED)
-    private QueueInterface<LogEntry> logQueue;
-
     private Download task(Basic407ProxyServer proxy, String password) {
         return Download.builder()
             .id(IdUtils.create())
@@ -74,7 +65,7 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
 
             Download.Output output;
             List<String> logs;
-            try (var capture = new CapturedTaskLogs(factory, logQueue, task)) {
+            try (var capture = new CapturedTaskLogs(factory, task)) {
                 output = task.run(capture.runContext());
                 capture.awaitMessage(API_BASE_URL);
                 logs = capture.messages();
