@@ -103,8 +103,8 @@ class DocumentsDownloadTest extends AbstractDeelTest {
 
     @Test
     void testDownloadDocumentNeverLogsSignedUrl() throws Exception {
-        byte[] pdfContent = "%PDF-1.4 fake pdf content".getBytes(StandardCharsets.UTF_8);
-        String fileUrl = "http://localhost:" + embeddedServer.getPort() + "/mock/files/doc.pdf?X-Signature=secret-sig";
+        var pdfContent = "%PDF-1.4 fake pdf content".getBytes(StandardCharsets.UTF_8);
+        var fileUrl = "http://localhost:" + embeddedServer.getPort() + "/mock/files/doc.pdf?X-Signature=secret-sig";
 
         MockDeelController.stubResponse("""
             {"data": {"url": "%s", "created_at": "2025-09-16T11:54:06.763Z", "updated_at": "2025-09-16T11:54:50.168Z"}}
