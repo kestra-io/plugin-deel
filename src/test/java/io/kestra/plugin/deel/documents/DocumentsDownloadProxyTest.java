@@ -1,12 +1,19 @@
 package io.kestra.plugin.deel.documents;
 
+import io.kestra.core.models.executions.LogEntry;
 import io.kestra.core.models.property.Property;
+import io.kestra.core.queues.QueueFactoryInterface;
+import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
+import jakarta.inject.Inject;
+import jakarta.inject.Named;
 import org.junit.jupiter.api.Test;
+import org.slf4j.event.Level;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -15,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class DocumentsDownloadProxyTest extends AbstractDeelTest {
 
     private static final String API_BASE_URL = "http://deel.example.test/rest";
-    private static final String FILE_URL = "http://files.example.test/signed/doc.pdf?X-Signature=secret-signature";
+    private static final String FILE_URL = "http://files.example.test/signed/doc.pdf?X-Signature=secret-sig";
     private static final byte[] PDF = "%PDF-1.4 fake pdf content".getBytes(StandardCharsets.UTF_8);
 
     private static final String API_RESPONSE = """
@@ -28,8 +35,15 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
             : Basic407ProxyServer.Response.json(API_RESPONSE);
     }
 
+    @Inject
+    @Named(QueueFactoryInterface.WORKERTASKLOG_NAMED)
+    private QueueInterface<LogEntry> logQueue;
+
     private Download task(Basic407ProxyServer proxy, String password) {
         return Download.builder()
+            .id("download")
+            .type(Download.class.getName())
+            .logLevel(Level.DEBUG)
             .apiToken(Property.ofValue("test-token"))
             .baseUrl(Property.ofValue(API_BASE_URL))
             .contractId(Property.ofValue("123E4567"))
@@ -41,9 +55,20 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
     @Test
     void bothCallsGoThroughProxyAndFileRequestCarriesNoDeelHeaders() throws Exception {
         try (var proxy = new Basic407ProxyServer(DocumentsDownloadProxyTest::respond)) {
-            var runContext = applicationContext.getBean(RunContextFactory.class).of();
+            var factory = applicationContext.getBean(RunContextFactory.class);
+            var runContext = factory.of();
+            var task = task(proxy, Basic407ProxyServer.PASSWORD);
 
-            var output = task(proxy, Basic407ProxyServer.PASSWORD).run(runContext);
+            Download.Output output;
+            List<String> logs;
+            try (var capture = new CapturedTaskLogs(factory, logQueue, task)) {
+                output = task.run(capture.runContext());
+                Thread.sleep(500);
+                logs = capture.messages();
+            }
+
+            assertThat(logs, hasItem(containsString(API_BASE_URL)));
+            assertThat(logs, everyItem(not(containsString("secret-sig"))));
 
             assertThat(output.getUri().toString(), containsString(".pdf"));
             assertThat(output.getSize(), is((long) PDF.length));

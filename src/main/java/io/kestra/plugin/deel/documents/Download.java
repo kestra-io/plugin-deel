@@ -1,12 +1,6 @@
 package io.kestra.plugin.deel.documents;
 
 import com.fasterxml.jackson.core.type.TypeReference;
-import io.kestra.core.http.HttpRequest;
-import io.kestra.core.http.client.HttpClient;
-import io.kestra.core.http.client.HttpClientException;
-import io.kestra.core.http.client.HttpClientResponseException;
-import io.kestra.core.http.client.configurations.HttpConfiguration;
-import io.kestra.core.http.client.configurations.TimeoutConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -22,16 +16,28 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.apache.hc.client5.http.auth.AuthScope;
+import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.impl.routing.SystemDefaultRoutePlanner;
+import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.util.Timeout;
 import org.slf4j.Logger;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 @SuperBuilder
@@ -157,46 +163,76 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
         }
     }
 
-    // No auth on this client: the pre-signed URL targets another host and must never see the Deel token.
+    // A raw Apache client on purpose: the core HttpClient logs every request URI at DEBUG, which would
+    // write the pre-signed URL signature to the task logs. No auth: the Deel token must never reach this host.
     // Errors never carry the URL or the response body, both can echo the signature.
     private void fetchDocument(RunContext runContext, String downloadUrl, Path target, AtomicReference<String> contentType) throws Exception {
         ProxySupport.validate(runContext, getProxy());
 
-        var configuration = HttpConfiguration.builder()
-            .proxy(getProxy())
-            .timeout(TimeoutConfiguration.builder()
-                .connectTimeout(Property.ofValue(Duration.ofSeconds(30)))
-                .readIdleTimeout(Property.ofValue(Duration.ofSeconds(60)))
-                .build())
-            .build();
+        URI uri;
+        try {
+            uri = URI.create(downloadUrl);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Deel returned an invalid document download URL");
+        }
 
-        var request = HttpRequest.builder()
-            .method("GET")
-            .uri(URI.create(downloadUrl))
-            .build();
-
-        try (var client = new HttpClient(runContext, configuration)) {
-            client.request(request, response -> {
-                var body = response.getBody();
-                if (body == null) {
+        try (var client = buildFileClient(runContext)) {
+            client.execute(new HttpGet(uri), response -> {
+                var status = response.getCode();
+                if (status < 200 || status >= 300) {
+                    throw new IllegalStateException("Document download failed with HTTP " + status
+                        + (status == 407 ? ". " + ProxySupport.PROXY_AUTH_FAILED_MESSAGE : ""));
+                }
+                var entity = response.getEntity();
+                if (entity == null) {
                     throw new IllegalStateException("Document download returned an empty response");
                 }
-                contentType.set(response.getHeaders().firstValue("Content-Type").orElse(null));
-                try (body) {
+                var header = response.getFirstHeader("Content-Type");
+                contentType.set(header != null ? header.getValue() : null);
+                try (var body = entity.getContent()) {
                     Files.copy(body, target, StandardCopyOption.REPLACE_EXISTING);
-                } catch (IOException e) {
-                    throw new UncheckedIOException("Failed to download or write the document (" + e.getCause().getClass().getSimpleName() + ")", e);
                 }
+                return null;
             });
-        } catch (HttpClientResponseException e) {
-            var status = e.getResponse() != null && e.getResponse().getStatus() != null ? e.getResponse().getStatus().getCode() : 0;
-            throw new IllegalStateException("Document download failed with HTTP " + status
-                + (status == 407 ? ". " + ProxySupport.PROXY_AUTH_FAILED_MESSAGE : ""));
-        } catch (HttpClientException e) {
-            var cause = e.getCause() != null ? e.getCause() : e;
-            throw new IllegalStateException("Document download failed (" + cause.getClass().getSimpleName()
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to download or write the document (" + e.getClass().getSimpleName()
                 + "): check network access to the document host and the proxy settings");
         }
+    }
+
+    private CloseableHttpClient buildFileClient(RunContext runContext) throws Exception {
+        var connectionConfig = ConnectionConfig.custom()
+            .setConnectTimeout(Timeout.ofSeconds(30))
+            .setSocketTimeout(Timeout.ofSeconds(60))
+            .build();
+
+        var builder = HttpClients.custom()
+            .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                .setDefaultConnectionConfig(connectionConfig)
+                .build())
+            .setDefaultRequestConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(60)).build())
+            .disableRedirectHandling()
+            .disableContentCompression();
+
+        var rAddress = getProxy() == null ? Optional.<String>empty()
+            : runContext.render(getProxy().getAddress()).as(String.class).filter(v -> !v.isBlank());
+        if (rAddress.isEmpty()) {
+            return builder.setRoutePlanner(new SystemDefaultRoutePlanner(ProxySelector.getDefault())).build();
+        }
+
+        var rPort = runContext.render(getProxy().getPort()).as(Integer.class)
+            .orElseThrow(() -> new IllegalArgumentException("proxy.port is required when proxy.address is set"));
+        builder.setProxy(new HttpHost("http", rAddress.get(), rPort));
+
+        var rUsername = runContext.render(getProxy().getUsername()).as(String.class).filter(v -> !v.isBlank());
+        var rPassword = runContext.render(getProxy().getPassword()).as(String.class).filter(v -> !v.isBlank());
+        if (rUsername.isPresent() && rPassword.isPresent()) {
+            var credentials = new BasicCredentialsProvider();
+            credentials.setCredentials(new AuthScope(rAddress.get(), rPort),
+                new UsernamePasswordCredentials(rUsername.get(), rPassword.get().toCharArray()));
+            builder.setDefaultCredentialsProvider(credentials);
+        }
+        return builder.build();
     }
 
     static String extensionForContentType(String contentType) {
