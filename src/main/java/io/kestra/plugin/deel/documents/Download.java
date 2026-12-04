@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @NoArgsConstructor
 @Schema(
     title = "Download EOR Contract Document",
-    description = "Download an HRX document for an EOR contract. The API returns a pre-signed URL; the file content is stored in Kestra storage. Requires the contracts:read and worker:read scopes."
+    description = "Download an HRX document for an EOR contract. The API returns a pre-signed URL; the file content is stored in Kestra storage. The pre-signed URL must be https and, without a proxy, must not resolve to a private or local address. Requires the contracts:read and worker:read scopes."
 )
 @Plugin(
     examples = {
@@ -102,6 +102,9 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
     @PluginProperty(group = "main")
     @NotNull
     private Property<String> documentId;
+
+    // Static, package-private and not a property: tests can relax the https and address checks, a flow cannot.
+    static volatile boolean fetchChecksRelaxedForTests = false;
 
     private static final TypeReference<HrxDownloadResponse> DOWNLOAD_TYPE_REF = new TypeReference<>() {};
 
@@ -173,6 +176,9 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("Deel returned an invalid document download URL");
         }
+        if (!fetchChecksRelaxedForTests && !"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalStateException("Deel returned a document download URL that is not https; refusing to download it");
+        }
 
         try (var client = buildFileClient(runContext)) {
             client.execute(new HttpGet(uri), response -> {
@@ -193,6 +199,11 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
                 return null;
             });
         } catch (IOException e) {
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t instanceof PublicAddressDnsResolver.PrivateAddressException) {
+                    throw new IllegalStateException(PublicAddressDnsResolver.REFUSED_MESSAGE);
+                }
+            }
             throw new IllegalStateException("Failed to download or write the document (" + e.getClass().getSimpleName()
                 + "): check network access to the document host and the proxy settings");
         }
@@ -204,10 +215,17 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
             .setSocketTimeout(Timeout.ofSeconds(60))
             .build();
 
+        var hasProxy = getProxy() != null
+            && runContext.render(getProxy().getAddress()).as(String.class).filter(v -> !v.isBlank()).isPresent();
+        var connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
+            .setDefaultConnectionConfig(connectionConfig);
+        // With a proxy the proxy resolves the target, and the proxy itself is usually a private address.
+        if (!hasProxy && !fetchChecksRelaxedForTests) {
+            connectionManager.setDnsResolver(new PublicAddressDnsResolver());
+        }
+
         var builder = HttpClients.custom()
-            .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
-                .setDefaultConnectionConfig(connectionConfig)
-                .build())
+            .setConnectionManager(connectionManager.build())
             .setDefaultRequestConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(60)).build())
             .disableRedirectHandling()
             .disableContentCompression();

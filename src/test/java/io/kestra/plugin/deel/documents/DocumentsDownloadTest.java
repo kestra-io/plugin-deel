@@ -13,6 +13,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 
@@ -31,6 +33,16 @@ class DocumentsDownloadTest extends AbstractDeelTest {
 
     @AfterAll
     static void stopServer() {
+    }
+
+    @BeforeEach
+    void relaxFetchChecks() {
+        Download.fetchChecksRelaxedForTests = true;
+    }
+
+    @AfterEach
+    void restoreFetchChecks() {
+        Download.fetchChecksRelaxedForTests = false;
     }
 
     @Inject

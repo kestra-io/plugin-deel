@@ -10,6 +10,8 @@ import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 
@@ -34,6 +36,16 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
         return uri.startsWith("http://files.example.test/")
             ? new Basic407ProxyServer.Response("application/pdf", PDF)
             : Basic407ProxyServer.Response.json(API_RESPONSE);
+    }
+
+    @BeforeEach
+    void relaxFetchChecks() {
+        Download.fetchChecksRelaxedForTests = true;
+    }
+
+    @AfterEach
+    void restoreFetchChecks() {
+        Download.fetchChecksRelaxedForTests = false;
     }
 
     @Inject
