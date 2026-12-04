@@ -163,9 +163,7 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
         }
     }
 
-    // A raw Apache client on purpose: the core HttpClient logs every request URI at DEBUG, which would
-    // write the pre-signed URL signature to the task logs. No auth: the Deel token must never reach this host.
-    // Errors never carry the URL or the response body, both can echo the signature.
+    // Raw Apache client on purpose: the core HttpClient logs request URIs at DEBUG, leaking the signature.
     private void fetchDocument(RunContext runContext, String downloadUrl, Path target, AtomicReference<String> contentType) throws Exception {
         ProxySupport.validate(runContext, getProxy());
 

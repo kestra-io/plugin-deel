@@ -6,12 +6,13 @@ import io.kestra.core.queues.QueueFactoryInterface;
 import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.MockDeelController;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 
@@ -41,7 +42,7 @@ class DocumentsDownloadTest extends AbstractDeelTest {
 
     private Download buildTask() {
         return Download.builder()
-            .id("download")
+            .id(IdUtils.create())
             .type(Download.class.getName())
             .logLevel(Level.DEBUG)
             .apiToken(Property.ofValue("test-token"))
@@ -103,7 +104,7 @@ class DocumentsDownloadTest extends AbstractDeelTest {
         List<String> logs;
         try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), logQueue, task)) {
             output = task.run(capture.runContext());
-            Thread.sleep(500);
+            capture.awaitMessage("/mock/");
             logs = capture.messages();
         }
 

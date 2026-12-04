@@ -11,10 +11,13 @@ import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.tenant.TenantService;
+import io.kestra.core.utils.Await;
 import io.kestra.core.utils.IdUtils;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeoutException;
 
 /**
  * A task-bound RunContext whose logs go through the worker task log queue, as in a real run, so a test
@@ -27,21 +30,22 @@ final class CapturedTaskLogs implements AutoCloseable {
     private final RunContext runContext;
 
     CapturedTaskLogs(RunContextFactory factory, QueueInterface<LogEntry> logQueue, Task task) {
+        var executionId = IdUtils.create();
         this.stopReceiving = logQueue.receive(either -> {
-            if (either.isLeft()) {
+            if (either.isLeft() && executionId.equals(either.getLeft().getExecutionId())) {
                 messages.add(either.getLeft().getMessage());
             }
         });
 
         var flow = Flow.builder()
-            .id("download-flow")
+            .id(IdUtils.create())
             .namespace("company.team")
             .tenantId(TenantService.MAIN_TENANT)
             .revision(1)
             .tasks(List.of(task))
             .build();
         var execution = Execution.builder()
-            .id(IdUtils.create())
+            .id(executionId)
             .tenantId(TenantService.MAIN_TENANT)
             .namespace(flow.getNamespace())
             .flowId(flow.getId())
@@ -62,6 +66,10 @@ final class CapturedTaskLogs implements AutoCloseable {
 
     RunContext runContext() {
         return runContext;
+    }
+
+    void awaitMessage(String fragment) throws TimeoutException {
+        Await.until(() -> messages.stream().anyMatch(m -> m.contains(fragment)), Duration.ofMillis(50), Duration.ofSeconds(10));
     }
 
     List<String> messages() {

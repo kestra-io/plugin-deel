@@ -5,6 +5,7 @@ import io.kestra.core.models.property.Property;
 import io.kestra.core.queues.QueueFactoryInterface;
 import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
 import jakarta.inject.Inject;
@@ -41,7 +42,7 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
 
     private Download task(Basic407ProxyServer proxy, String password) {
         return Download.builder()
-            .id("download")
+            .id(IdUtils.create())
             .type(Download.class.getName())
             .logLevel(Level.DEBUG)
             .apiToken(Property.ofValue("test-token"))
@@ -63,7 +64,7 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
             List<String> logs;
             try (var capture = new CapturedTaskLogs(factory, logQueue, task)) {
                 output = task.run(capture.runContext());
-                Thread.sleep(500);
+                capture.awaitMessage(API_BASE_URL);
                 logs = capture.messages();
             }
 
