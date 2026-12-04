@@ -8,6 +8,7 @@ import io.kestra.core.http.client.HttpClientException;
 import io.kestra.core.http.client.HttpClientResponseException;
 import io.kestra.core.http.client.configurations.BearerAuthConfiguration;
 import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.Task;
 import io.kestra.core.runners.RunContext;
@@ -68,15 +69,26 @@ public abstract class AbstractDeelConnection extends Task {
     @Builder.Default
     private Property<String> apiVersion = Property.ofValue(DEFAULT_API_VERSION);
 
+    @Schema(
+        title = "HTTP proxy",
+        description = ProxySupport.PROXY_DESCRIPTION
+    )
+    @PluginProperty(group = "connection")
+    @ToString.Exclude
+    private ProxyConfiguration proxy;
+
     protected HttpClient createClient(RunContext runContext) throws Exception {
         String rBaseUrl = runContext.render(this.baseUrl).as(String.class).orElse(DEFAULT_BASE_URL);
         String rToken = runContext.render(this.apiToken).as(String.class).orElseThrow(() -> new IllegalArgumentException("apiToken is required"));
         String rApiVersion = runContext.render(this.apiVersion).as(String.class).orElse(DEFAULT_API_VERSION);
 
+        ProxySupport.validate(runContext, this.proxy);
+
         HttpConfiguration httpConfiguration = HttpConfiguration.builder()
             .auth(BearerAuthConfiguration.builder()
                 .token(Property.ofValue(rToken))
                 .build())
+            .proxy(this.proxy)
             .build();
 
         return new HttpClient(runContext, httpConfiguration);
@@ -163,6 +175,8 @@ public abstract class AbstractDeelConnection extends Task {
 
         if (statusCode == 401) {
             return new IllegalStateException("Authentication failed (401): Invalid or expired API token", e);
+        } else if (statusCode == 407) {
+            return new IllegalStateException(ProxySupport.PROXY_AUTH_FAILED_MESSAGE, e);
         } else if (statusCode == 403) {
             return new IllegalStateException("Access forbidden (403): Token may not have required scopes or permissions", e);
         } else if (statusCode == 429) {

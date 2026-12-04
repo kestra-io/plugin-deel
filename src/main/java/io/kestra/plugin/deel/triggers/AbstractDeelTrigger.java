@@ -9,6 +9,7 @@ import io.kestra.core.http.client.HttpClientException;
 import io.kestra.core.http.client.HttpClientResponseException;
 import io.kestra.core.http.client.configurations.BearerAuthConfiguration;
 import io.kestra.core.http.client.configurations.HttpConfiguration;
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.conditions.ConditionContext;
 import io.kestra.core.models.executions.Execution;
@@ -19,6 +20,7 @@ import io.kestra.core.models.triggers.TriggerContext;
 import io.kestra.core.models.triggers.TriggerService;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.JacksonMapper;
+import io.kestra.plugin.deel.connection.ProxySupport;
 import io.kestra.core.storages.kv.KVMetadata;
 import io.kestra.core.storages.kv.KVStore;
 import io.kestra.core.storages.kv.KVValue;
@@ -96,6 +98,14 @@ public abstract class AbstractDeelTrigger extends AbstractTrigger {
     private Property<String> apiVersion = Property.ofValue(DEFAULT_API_VERSION);
 
     @Schema(
+        title = "HTTP proxy",
+        description = ProxySupport.PROXY_DESCRIPTION
+    )
+    @PluginProperty(group = "connection")
+    @ToString.Exclude
+    private ProxyConfiguration proxy;
+
+    @Schema(
         title = "Polling interval",
         description = "How often the Deel API is polled for new events."
     )
@@ -113,10 +123,13 @@ public abstract class AbstractDeelTrigger extends AbstractTrigger {
     protected HttpClient createClient(RunContext runContext) throws Exception {
         String rToken = runContext.render(this.apiToken).as(String.class).orElseThrow(() -> new IllegalArgumentException("apiToken is required"));
 
+        ProxySupport.validate(runContext, this.proxy);
+
         HttpConfiguration httpConfiguration = HttpConfiguration.builder()
             .auth(BearerAuthConfiguration.builder()
                 .token(Property.ofValue(rToken))
                 .build())
+            .proxy(this.proxy)
             .build();
 
         return new HttpClient(runContext, httpConfiguration);
@@ -198,6 +211,8 @@ public abstract class AbstractDeelTrigger extends AbstractTrigger {
 
         if (statusCode == 401) {
             return new IllegalStateException("Authentication failed (401): Invalid or expired API token", e);
+        } else if (statusCode == 407) {
+            return new IllegalStateException(ProxySupport.PROXY_AUTH_FAILED_MESSAGE, e);
         } else if (statusCode == 403) {
             return new IllegalStateException("Access forbidden (403): Token may not have required scopes or permissions", e);
         } else if (statusCode == 429) {

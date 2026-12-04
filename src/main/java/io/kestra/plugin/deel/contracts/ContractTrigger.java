@@ -62,6 +62,29 @@ import java.util.Set;
                       - signed
                       - terminated
                 """
+        ),
+        @Example(
+            title = "Poll contracts through an authenticated HTTP proxy",
+            full = true,
+            code = """
+                id: contract_events_proxy
+                namespace: company.team
+                tasks:
+                  - id: log
+                    type: io.kestra.plugin.core.log.Log
+                    message: "{{ trigger.event }}: {{ trigger.contract.title }}"
+                triggers:
+                  - id: watch_contracts
+                    type: io.kestra.plugin.deel.contracts.ContractTrigger
+                    apiToken: "{{ secret('DEEL_API_TOKEN') }}"
+                    interval: PT5M
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: deel-proxy
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                """
         )
     }
 )
