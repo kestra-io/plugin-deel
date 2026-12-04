@@ -47,7 +47,10 @@ import java.util.concurrent.atomic.AtomicReference;
 @NoArgsConstructor
 @Schema(
     title = "Download EOR Contract Document",
-    description = "Download an HRX document for an EOR contract. The API returns a pre-signed URL; the file content is stored in Kestra storage. The pre-signed URL must be https and, without a proxy, must not resolve to a private or local address. Requires the contracts:read and worker:read scopes."
+    description = """
+        Download an HRX document for an EOR contract. The API returns a pre-signed URL; the file content is stored in Kestra storage. \
+        The pre-signed URL must be https and, without a proxy, must not resolve to a private or local address. \
+        Requires the contracts:read and worker:read scopes."""
 )
 @Plugin(
     examples = {

@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 
-// Task-bound RunContext logging through the worker log queue, so tests see every line including DEBUG.
+// Task-bound RunContext whose own logger is tapped by an appender, so tests see every line including DEBUG.
 final class CapturedTaskLogs implements AutoCloseable {
 
     private final List<String> messages = new CopyOnWriteArrayList<>();
@@ -56,8 +56,7 @@ final class CapturedTaskLogs implements AutoCloseable {
         this.detach = attachCapturingAppender(runContext.logger(), messages);
     }
 
-    // Logback is not on the test compile classpath, and the log queue API differs between Kestra 1.3 and 2.0,
-    // so the appender is attached by reflection to this run's own logger: no other execution can reach it.
+    // Reflection because Logback is not on the test compile classpath; the appender sits on this run's logger only.
     private static Runnable attachCapturingAppender(Logger logger, List<String> messages) {
         try {
             var appenderType = Class.forName("ch.qos.logback.core.Appender");
