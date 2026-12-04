@@ -45,11 +45,12 @@ class DocumentsDownloadStrictTest extends AbstractDeelTest {
         ProxySelector.setDefault(originalSelector);
     }
 
-    private static ProxySelector selecting(Proxy proxy) {
+    private static ProxySelector selecting(Proxy... proxies) {
         return new ProxySelector() {
             @Override
             public List<Proxy> select(URI uri) {
-                return List.of(proxy);
+                // The Deel API call goes to localhost through the core client, which also reads this selector.
+                return "localhost".equals(uri.getHost()) ? List.of(Proxy.NO_PROXY) : List.of(proxies);
             }
 
             @Override
@@ -170,6 +171,25 @@ class DocumentsDownloadStrictTest extends AbstractDeelTest {
             assertThat(e.getMessage(), not(is(PublicAddressDnsResolver.REFUSED_MESSAGE)));
             assertThat(e.getMessage(), not(containsString("secret-sig")));
             assertThat(proxy.connectTargets(), contains("files.example.test:443"));
+        }
+    }
+
+    @Test
+    void socksOnlyOrDirectFirstSelectionStillRefusesPrivateHost() {
+        var httpProxy = new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("localhost", 3128));
+        var runContext = applicationContext.getBean(RunContextFactory.class).of();
+
+        for (var selector : new ProxySelector[]{
+            selecting(new Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved("localhost", 1080))),
+            selecting(Proxy.NO_PROXY, httpProxy)
+        }) {
+            ProxySelector.setDefault(selector);
+            stubFileUrl("https://127.0.0.1:8443/mock/files/doc.pdf?" + SIGNATURE);
+
+            var e = assertThrows(IllegalStateException.class, () -> task().build().run(runContext));
+
+            assertThat(e.getMessage(), is(PublicAddressDnsResolver.REFUSED_MESSAGE));
+            assertThat(MockDeelController.binaryRequested, is(false));
         }
     }
 }

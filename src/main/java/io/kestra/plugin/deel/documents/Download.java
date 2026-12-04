@@ -255,19 +255,25 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
         return builder.build();
     }
 
-    // Same selection as SystemDefaultRoutePlanner: it asks the selector about scheme://host:port of the target.
+    // Mirrors SystemDefaultRoutePlanner: it asks about scheme://host:port (default port added), takes the first
+    // DIRECT or HTTP entry, skips SOCKS, and goes direct when nothing is left.
     private static boolean jvmSelectsProxy(ProxySelector selector, URI uri) {
         if (selector == null) {
             return false;
         }
+        var port = uri.getPort() != -1 ? uri.getPort() : "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
         URI origin;
         try {
-            origin = new URI(uri.getScheme(), null, uri.getHost(), uri.getPort(), null, null, null);
+            origin = new URI(uri.getScheme(), null, uri.getHost(), port, null, null, null);
         } catch (URISyntaxException e) {
             origin = uri;
         }
         var selected = selector.select(origin);
-        return selected != null && selected.stream().anyMatch(proxy -> proxy.type() != Proxy.Type.DIRECT);
+        return selected != null && selected.stream()
+            .filter(proxy -> proxy.type() != Proxy.Type.SOCKS)
+            .findFirst()
+            .map(proxy -> proxy.type() == Proxy.Type.HTTP)
+            .orElse(false);
     }
 
     static String extensionForContentType(String contentType) {

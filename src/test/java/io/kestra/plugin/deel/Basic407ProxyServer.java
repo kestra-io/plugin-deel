@@ -17,10 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
-/**
- * In-process HTTP proxy bound to loopback. It answers 407 until it receives the expected
- * Proxy-Authorization, then serves the canned response itself (nothing is forwarded).
- */
+// In-process loopback proxy: answers 407 until the expected Proxy-Authorization, then serves the canned response itself.
 public class Basic407ProxyServer implements AutoCloseable {
 
     public static final String USERNAME = "proxy-user";
