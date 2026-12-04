@@ -131,7 +131,7 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
             var contentType = new AtomicReference<String>();
             fetchDocument(runContext, downloadUrl, stagingPath, contentType);
 
-            String fileExtension = extensionForContentType(contentType.get());
+            var fileExtension = extensionForContentType(contentType.get());
 
             File tempFile = stagingFile;
             if (!stagingFile.getName().endsWith("." + fileExtension)) {
