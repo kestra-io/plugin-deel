@@ -72,4 +72,17 @@ class PeopleListProxyTest extends AbstractDeelTest {
 
         assertThat(e.getMessage(), containsString("proxy.username and proxy.password must be set together"));
     }
+
+    @Test
+    void addressWithDefaultDirectTypeFailsFast() {
+        var proxy = ProxyConfiguration.builder()
+            .address(Property.ofValue("127.0.0.1"))
+            .port(Property.ofValue(3128))
+            .build();
+        var runContext = applicationContext.getBean(RunContextFactory.class).of();
+
+        var e = assertThrows(IllegalArgumentException.class, () -> task(proxy).run(runContext));
+
+        assertThat(e.getMessage(), containsString("proxy.type must be HTTP or SOCKS"));
+    }
 }
