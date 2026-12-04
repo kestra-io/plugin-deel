@@ -69,6 +69,25 @@ import java.util.function.Function;
                     limit: 25
                     fetchType: STORE
                 """
+        ),
+        @Example(
+            title = "List people through an authenticated HTTP proxy",
+            full = true,
+            code = """
+                id: list_people_proxy
+                namespace: company.team
+                tasks:
+                  - id: list_people
+                    type: io.kestra.plugin.deel.people.PeopleList
+                    apiToken: "{{ secret('DEEL_API_TOKEN') }}"
+                    fetchType: FETCH
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: deel-proxy
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                """
         )
     }
 )
