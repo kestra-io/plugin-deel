@@ -2,6 +2,7 @@ package io.kestra.plugin.deel.contracts;
 
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.plugin.deel.AbstractDeelTriggerTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
 import org.junit.jupiter.api.Test;
@@ -33,10 +34,12 @@ class ContractTriggerProxyTest extends AbstractDeelTriggerTest {
     @Test
     void pollsThroughAuthenticatedProxy() throws Exception {
         try (var proxy = new Basic407ProxyServer(uri -> Basic407ProxyServer.Response.json(CONTRACTS))) {
-            var trigger = trigger("proxy-contract-trigger", proxy, Basic407ProxyServer.PASSWORD);
+            var flowId = IdUtils.create();
+            var triggerId = IdUtils.create();
+            var trigger = trigger(triggerId, proxy, Basic407ProxyServer.PASSWORD);
             var runContext = runContext(applicationContext.getBean(RunContextFactory.class), trigger);
 
-            var execution = trigger.evaluate(conditionContext(runContext), triggerContext("proxy-flow", "proxy-contract-trigger"));
+            var execution = trigger.evaluate(conditionContext(runContext), triggerContext(flowId, triggerId));
 
             assertThat(execution.isPresent(), is(false));
             assertThat(proxy.authorized(), hasSize(1));
@@ -48,9 +51,11 @@ class ContractTriggerProxyTest extends AbstractDeelTriggerTest {
     @Test
     void wrongProxyPasswordFailsWithProxyMessage() throws Exception {
         try (var proxy = new Basic407ProxyServer(uri -> Basic407ProxyServer.Response.json(CONTRACTS))) {
-            var trigger = trigger("proxy-contract-trigger-wrong", proxy, "wrong");
+            var flowId = IdUtils.create();
+            var triggerId = IdUtils.create();
+            var trigger = trigger(triggerId, proxy, "wrong");
             var runContext = runContext(applicationContext.getBean(RunContextFactory.class), trigger);
-            var context = triggerContext("proxy-flow", "proxy-contract-trigger-wrong");
+            var context = triggerContext(flowId, triggerId);
 
             var e = assertThrows(Exception.class, () -> trigger.evaluate(conditionContext(runContext), context));
 
