@@ -8,6 +8,8 @@ import io.kestra.plugin.deel.AbstractDeelTest;
 import io.kestra.plugin.deel.Basic407ProxyServer;
 import org.junit.jupiter.api.Test;
 
+import java.net.Proxy;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,7 +63,7 @@ class PeopleListProxyTest extends AbstractDeelTest {
     @Test
     void usernameWithoutPasswordFailsFast() {
         var proxy = ProxyConfiguration.builder()
-            .type(Property.ofValue(java.net.Proxy.Type.HTTP))
+            .type(Property.ofValue(Proxy.Type.HTTP))
             .address(Property.ofValue("127.0.0.1"))
             .port(Property.ofValue(3128))
             .username(Property.ofValue("only-user"))
@@ -83,6 +85,20 @@ class PeopleListProxyTest extends AbstractDeelTest {
 
         var e = assertThrows(IllegalArgumentException.class, () -> task(proxy).run(runContext));
 
-        assertThat(e.getMessage(), containsString("proxy.type must be HTTP or SOCKS"));
+        assertThat(e.getMessage(), containsString("proxy.type must be HTTP when"));
+    }
+
+    @Test
+    void socksTypeFailsFast() {
+        var proxy = ProxyConfiguration.builder()
+            .type(Property.ofValue(Proxy.Type.SOCKS))
+            .address(Property.ofValue("127.0.0.1"))
+            .port(Property.ofValue(1080))
+            .build();
+        var runContext = applicationContext.getBean(RunContextFactory.class).of();
+
+        var e = assertThrows(IllegalArgumentException.class, () -> task(proxy).run(runContext));
+
+        assertThat(e.getMessage(), containsString("SOCKS is not supported"));
     }
 }

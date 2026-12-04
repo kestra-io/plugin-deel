@@ -17,6 +17,19 @@ All tasks and triggers that call the Deel API require an API token.
 
 The API token must possess the appropriate Deel scopes for the intended operations (e.g., `timesheets:read`, `contracts:read`, `organizations:read`, `payments:statements:read`, `invoices:read`, `lookups:read`, `worker:read`).
 
+## Proxy
+
+All tasks and polling triggers accept an optional `proxy` connection property. It covers every Deel call, including the pre-signed document fetch of `documents.Download`. Only `type: HTTP` is supported, and `username` and `password` must be set together.
+
+```yaml
+proxy:
+  type: HTTP
+  address: proxy.example.com
+  port: 3128
+  username: deel-proxy
+  password: "{{ secret('PROXY_PASSWORD') }}"
+```
+
 ## Tasks
 
 ### Contracts

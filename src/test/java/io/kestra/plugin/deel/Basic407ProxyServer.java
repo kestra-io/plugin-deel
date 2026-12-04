@@ -11,6 +11,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -61,7 +62,7 @@ public class Basic407ProxyServer implements AutoCloseable {
                 return;
             }
 
-            var headers = new java.util.HashMap<String, String>();
+            var headers = new HashMap<String, String>();
             exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(), String.join(",", values)));
             var uri = exchange.getRequestURI().toString();
             authorized.add(new Seen(uri, headers));

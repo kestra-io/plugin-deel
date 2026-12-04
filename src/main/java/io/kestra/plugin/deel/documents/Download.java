@@ -185,7 +185,7 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
                 try (body) {
                     Files.copy(body, target, StandardCopyOption.REPLACE_EXISTING);
                 } catch (IOException e) {
-                    throw new UncheckedIOException("Failed to write the downloaded document to the working directory", e);
+                    throw new UncheckedIOException("Failed to download or write the document (" + e.getCause().getClass().getSimpleName() + ")", e);
                 }
             });
         } catch (HttpClientResponseException e) {
