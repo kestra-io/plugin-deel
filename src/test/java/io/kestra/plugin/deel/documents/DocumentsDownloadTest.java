@@ -12,8 +12,8 @@ import io.kestra.plugin.deel.MockDeelController;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
@@ -112,17 +112,15 @@ class DocumentsDownloadTest extends AbstractDeelTest {
         MockDeelController.stubBinary(pdfContent);
 
         var task = buildTask();
-        Download.Output output;
-        List<String> logs;
         try (var capture = new CapturedTaskLogs(applicationContext.getBean(RunContextFactory.class), logQueue, task)) {
-            output = task.run(capture.runContext());
+            var output = task.run(capture.runContext());
             capture.awaitMessage("/mock/");
-            logs = capture.messages();
-        }
+            var logs = capture.messages();
 
-        assertThat(output.getSize(), is((long) pdfContent.length));
-        assertThat(logs, hasItem(containsString("/mock/")));
-        assertThat(logs, everyItem(not(containsString("secret-sig"))));
+            assertThat(output.getSize(), is((long) pdfContent.length));
+            assertThat(logs, hasItem(containsString("/mock/")));
+            assertThat(logs, everyItem(not(containsString("secret-sig"))));
+        }
         assertThat(MockDeelController.binaryRequested, is(true));
     }
 

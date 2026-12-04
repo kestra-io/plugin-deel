@@ -32,8 +32,10 @@ import org.slf4j.Logger;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -180,7 +182,7 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
             throw new IllegalStateException("Deel returned a document download URL that is not https; refusing to download it");
         }
 
-        try (var client = buildFileClient(runContext)) {
+        try (var client = buildFileClient(runContext, uri)) {
             client.execute(new HttpGet(uri), response -> {
                 var status = response.getCode();
                 if (status < 200 || status >= 300) {
@@ -209,18 +211,24 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
         }
     }
 
-    private CloseableHttpClient buildFileClient(RunContext runContext) throws Exception {
+    private CloseableHttpClient buildFileClient(RunContext runContext, URI uri) throws Exception {
         var connectionConfig = ConnectionConfig.custom()
             .setConnectTimeout(Timeout.ofSeconds(30))
             .setSocketTimeout(Timeout.ofSeconds(60))
             .build();
 
-        var hasProxy = getProxy() != null
-            && runContext.render(getProxy().getAddress()).as(String.class).filter(v -> !v.isBlank()).isPresent();
+        var rAddress = getProxy() == null ? Optional.<String>empty()
+            : runContext.render(getProxy().getAddress()).as(String.class).filter(v -> !v.isBlank());
+        var rPort = rAddress.isEmpty() ? Optional.<Integer>empty() : Optional.of(runContext.render(getProxy().getPort()).as(Integer.class)
+            .orElseThrow(() -> new IllegalArgumentException("proxy.port is required when proxy.address is set")));
+
+        var selector = ProxySelector.getDefault();
+        var viaProxy = rAddress.isPresent() || (!fetchChecksRelaxedForTests && jvmSelectsProxy(selector, uri));
+
         var connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
             .setDefaultConnectionConfig(connectionConfig);
-        // With a proxy the proxy resolves the target, and the proxy itself is usually a private address.
-        if (!hasProxy && !fetchChecksRelaxedForTests) {
+        // A proxy resolves the target itself and is usually a private address, so only direct routes are checked.
+        if (!viaProxy && !fetchChecksRelaxedForTests) {
             connectionManager.setDnsResolver(new PublicAddressDnsResolver());
         }
 
@@ -230,25 +238,36 @@ public class Download extends AbstractDeelConnection implements RunnableTask<Dow
             .disableRedirectHandling()
             .disableContentCompression();
 
-        var rAddress = getProxy() == null ? Optional.<String>empty()
-            : runContext.render(getProxy().getAddress()).as(String.class).filter(v -> !v.isBlank());
         if (rAddress.isEmpty()) {
-            return builder.setRoutePlanner(new SystemDefaultRoutePlanner(ProxySelector.getDefault())).build();
+            return builder.setRoutePlanner(new SystemDefaultRoutePlanner(selector)).build();
         }
 
-        var rPort = runContext.render(getProxy().getPort()).as(Integer.class)
-            .orElseThrow(() -> new IllegalArgumentException("proxy.port is required when proxy.address is set"));
-        builder.setProxy(new HttpHost("http", rAddress.get(), rPort));
+        builder.setProxy(new HttpHost("http", rAddress.get(), rPort.get()));
 
         var rUsername = runContext.render(getProxy().getUsername()).as(String.class).filter(v -> !v.isBlank());
         var rPassword = runContext.render(getProxy().getPassword()).as(String.class).filter(v -> !v.isBlank());
         if (rUsername.isPresent() && rPassword.isPresent()) {
             var credentials = new BasicCredentialsProvider();
-            credentials.setCredentials(new AuthScope(rAddress.get(), rPort),
+            credentials.setCredentials(new AuthScope(rAddress.get(), rPort.get()),
                 new UsernamePasswordCredentials(rUsername.get(), rPassword.get().toCharArray()));
             builder.setDefaultCredentialsProvider(credentials);
         }
         return builder.build();
+    }
+
+    // Same selection as SystemDefaultRoutePlanner: it asks the selector about scheme://host:port of the target.
+    private static boolean jvmSelectsProxy(ProxySelector selector, URI uri) {
+        if (selector == null) {
+            return false;
+        }
+        URI origin;
+        try {
+            origin = new URI(uri.getScheme(), null, uri.getHost(), uri.getPort(), null, null, null);
+        } catch (URISyntaxException e) {
+            origin = uri;
+        }
+        var selected = selector.select(origin);
+        return selected != null && selected.stream().anyMatch(proxy -> proxy.type() != Proxy.Type.DIRECT);
     }
 
     static String extensionForContentType(String contentType) {

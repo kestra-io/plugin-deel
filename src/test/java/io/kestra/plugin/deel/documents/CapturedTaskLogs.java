@@ -19,10 +19,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeoutException;
 
-/**
- * A task-bound RunContext whose logs go through the worker task log queue, as in a real run, so a test
- * can assert on every line the task and the HTTP clients it uses wrote (DEBUG included).
- */
+// Task-bound RunContext logging through the worker log queue, so tests see every line including DEBUG.
 final class CapturedTaskLogs implements AutoCloseable {
 
     private final List<String> messages = new CopyOnWriteArrayList<>();

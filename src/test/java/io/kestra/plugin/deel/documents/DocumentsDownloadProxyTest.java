@@ -88,7 +88,7 @@ class DocumentsDownloadProxyTest extends AbstractDeelTest {
             assertThat(runContext.storage().getFile(output.getUri()).readAllBytes(), is(PDF));
 
             assertThat(proxy.authorized(), hasSize(2));
-            var api = proxy.authorized().get(0);
+            var api = proxy.authorized().getFirst();
             assertThat(api.requestUri(), startsWith(API_BASE_URL));
             assertThat(api.headers().get("authorization"), is("Bearer test-token"));
 

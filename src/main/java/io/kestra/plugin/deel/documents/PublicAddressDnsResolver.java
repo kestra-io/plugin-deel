@@ -6,11 +6,9 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
-/**
- * Resolver used for the actual connection, so a name that later resolves to another address (DNS rebinding)
- * and a literal IP host are both checked. One private address among the results is enough to refuse.
- */
+// Checked on the actual connection, so DNS rebinding and literal IPs are covered; one bad address refuses.
 final class PublicAddressDnsResolver extends SystemDefaultDnsResolver {
 
     static final String REFUSED_MESSAGE = "Refusing to download the document: its host resolves to a private or local address";
@@ -36,6 +34,23 @@ final class PublicAddressDnsResolver extends SystemDefaultDnsResolver {
             || address.isLinkLocalAddress()
             || address.isSiteLocalAddress()
             || address.isMulticastAddress()
-            || (address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC);
+            || isCarrierGradeNat(address)
+            || isUniqueLocalOrNat64(address);
+    }
+
+    private static boolean isCarrierGradeNat(InetAddress address) {
+        var bytes = address.getAddress();
+        return bytes.length == 4 && (bytes[0] & 0xFF) == 100 && (bytes[1] & 0xC0) == 64;
+    }
+
+    private static boolean isUniqueLocalOrNat64(InetAddress address) {
+        if (!(address instanceof Inet6Address)) {
+            return false;
+        }
+        var bytes = address.getAddress();
+        var uniqueLocal = (bytes[0] & 0xFE) == 0xFC;
+        var nat64 = bytes[0] == 0x00 && bytes[1] == 0x64 && (bytes[2] & 0xFF) == 0xFF && (bytes[3] & 0xFF) == 0x9B
+            && IntStream.range(4, 12).allMatch(i -> bytes[i] == 0);
+        return uniqueLocal || nat64;
     }
 }
